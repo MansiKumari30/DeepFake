@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeepFake Detection System</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            background-color: #071e53;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .main-card {
+            background-color: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+            max-width: 720px;
+            width: 92%;
+        }
+        .upload-zone {
+            border: 2px dashed #475569;
+            border-radius: 12px;
+            padding: 30px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            background-color: #0f172a;
+        }
+        .upload-zone:hover, .upload-zone.dragover {
+            border-color: #38bdf8;
+            background-color: #162238;
+        }
+        #imagePreview {
+            max-height: 280px;
+            border-radius: 10px;
+            object-fit: contain;
+            display: none;
+            margin: 0 auto;
+        }
+    </style>
+</head>
+<body class="p-3">
+
+<div class="main-card p-4 p-md-5">
+    <div class="text-center mb-4">
+        <span class="badge bg-info text-dark mb-2">AI Media Forensics</span>
+        <h2 class="fw-bold text-white">DeepFake Image Detector</h2>
+        <p class="text-secondary small mb-0">Upload a facial image to verify authenticity</p>
+    </div>
+
+    <form id="uploadForm">
+        <div class="upload-zone mb-3" id="dropZone">
+            <input type="file" id="fileInput" accept="image/*" class="d-none" required>
+            <div id="uploadPrompt">
+                <p class="mb-1 text-light fw-medium">Click to choose or drag & drop an image</p>
+                <span class="text-secondary small">Supports JPG, PNG, WEBP</span>
+            </div>
+            <img id="imagePreview" alt="Uploaded Preview" class="img-fluid shadow-sm">
+        </div>
+
+        <button type="submit" id="analyzeBtn" class="btn btn-info w-100 fw-semibold py-2 text-dark" disabled>
+            Analyze Image
+        </button>
+    </form>
+
+    <div id="loadingSpinner" class="text-center my-4 d-none">
+        <div class="spinner-border text-info" role="status"></div>
+        <p class="text-secondary small mt-2 mb-0">Analyzing image...</p>
+    </div>
+
+    <div id="resultBox" class="mt-4 pt-3 border-top border-secondary d-none">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="text-secondary small text-uppercase fw-semibold">Detection Verdict</span>
+            <span id="verdictBadge" class="badge fs-6 px-3 py-1"></span>
+        </div>
+
+        <div class="mt-3">
+            <div class="d-flex justify-content-between small mb-1">
+                <span class="text-light fw-medium">Confidence Score</span>
+                <span id="confidenceValue" class="fw-bold text-white">0%</span>
+            </div>
+            <div class="progress" style="height: 14px; background-color: #0f172a;">
+                <div id="confidenceBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="errorAlert" class="alert alert-danger mt-3 mb-0 d-none" role="alert"></div>
+</div>
+
+<script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const uploadPrompt = document.getElementById('uploadPrompt');
+    const imagePreview = document.getElementById('imagePreview');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const uploadForm = document.getElementById('uploadForm');
+    const loadingSpinner = document.getElementById('loadingSpinner');
+    const resultBox = document.getElementById('resultBox');
+    const verdictBadge = document.getElementById('verdictBadge');
+    const confidenceValue = document.getElementById('confidenceValue');
+    const confidenceBar = document.getElementById('confidenceBar');
+    const errorAlert = document.getElementById('errorAlert');
+
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('dragover');
+    });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        if (e.dataTransfer.files.length) {
+            fileInput.files = e.dataTransfer.files;
+            handleFileSelect(e.dataTransfer.files[0]);
+        }
+    });
+
+    fileInput.addEventListener('change', () => {
+        if (fileInput.files.length) {
+            handleFileSelect(fileInput.files[0]);
+        }
+    });
+
+    function handleFileSelect(file) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            imagePreview.src = e.target.result;
+            imagePreview.style.display = 'block';
+            uploadPrompt.classList.add('d-none');
+            analyzeBtn.disabled = false;
+            resultBox.classList.add('d-none');
+            errorAlert.classList.add('d-none');
+        };
+        reader.readAsDataURL(file);
+    }
+
+    uploadForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!fileInput.files.length) return;
+
+        const formData = new FormData();
+        formData.append('file', fileInput.files[0]);
+
+        analyzeBtn.disabled = true;
+        loadingSpinner.classList.remove('d-none');
+        resultBox.classList.add('d-none');
+        errorAlert.classList.add('d-none');
+
+        try {
+            const response = await fetch('/predict', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Prediction failed');
+            displayResult(data.label, data.confidence);
+        } catch (err) {
+            errorAlert.textContent = 'Error: ' + err.message;
+            errorAlert.classList.remove('d-none');
+        } finally {
+            loadingSpinner.classList.add('d-none');
+            analyzeBtn.disabled = false;
+        }
+    });
+
+    function displayResult(label, confidence) {
+        const isFake = label.toLowerCase().includes('fake');
+        verdictBadge.textContent = isFake ? 'DEEPFAKE DETECTED' : 'AUTHENTIC / REAL';
+        verdictBadge.className = isFake ? 'badge bg-danger fs-6 px-3 py-1' : 'badge bg-success fs-6 px-3 py-1';
+
+        confidenceValue.textContent = confidence + '%';
+        confidenceBar.style.width = confidence + '%';
+        confidenceBar.className = isFake
+            ? 'progress-bar progress-bar-striped progress-bar-animated bg-danger'
+            : 'progress-bar progress-bar-striped progress-bar-animated bg-success';
+
+        resultBox.classList.remove('d-none');
+    }
+</script>
+
+</body>
+</html>
